@@ -1,0 +1,867 @@
+<!doctype html>
+<html lang="en" data-theme="citadel">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111220">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23ffcb82' d='M0 3h2v2h2v2h2V5h1V2h2v3h1v2h2V5h2V3h2v5h-1v4H1V8H0zM1 13h14v2H1z'/%3E%3C/svg%3E">
+<title>Apex Chess · Citadel</title>
+<style>
+/* 1. Color cartridges. The last five colors in each army describe its sprite. */
+:root {
+  color-scheme: dark;
+  --sky: #111220; --case: #1b1b2e; --key: #2a2a43; --rule: #40405c;
+  --ink: #f5f2ff; --sub: #c1c1df; --muted: #a4a4c4; --accent: #ffcb82;
+  --deep: #0c0d19; --light: #b6b5d5; --dark: #636690; --edge: #777895;
+  --from: #c49866; --to: #f3cf86; --mark: #382745;
+  --ivory: #16162b #887d9b #d7cdcb #fff2d6 #fffef5;
+  --onyx: #0c0a1a #231e39 #373251 #57567e #888eaf;
+  --scene: #1b1d37 #2a2c50 #41436d #636693 #b1add4 #ffe0ad #22213f #17192e #101221 #090b17;
+  --side: min(672px, max(408px, 100svh - 256px), 100vw - 460px);
+  --step: 120ms ease-out;
+}
+[data-theme=pocket] {
+  --sky: #101511; --case: #202821; --key: #29352a; --rule: #445242;
+  --ink: #ecf5de; --sub: #c1cfb5; --muted: #a4b39b; --accent: #b6f66e;
+  --deep: #0b100b; --light: #aec894; --dark: #658664; --edge: #6d8066;
+  --from: #85b54a; --to: #cfef70; --mark: #142a13;
+  --ivory: #132618 #739457 #bad879 #e5f6b0 #fffed1;
+  --onyx: #08160d #132a20 #274330 #406044 #6f9351;
+}
+[data-theme=dusk] {
+  --sky: #191322; --case: #2a1c29; --key: #432b36; --rule: #64404b;
+  --ink: #fff3e8; --sub: #ebcbc7; --muted: #ceb0b3; --accent: #ffbb69;
+  --deep: #160e1b; --light: #ebbb95; --dark: #a46258; --edge: #c48768;
+  --from: #d78a42; --to: #ffce63; --mark: #381c22;
+  --ivory: #2e1726 #b67963 #f0bf89 #ffe5ad #fff8df;
+  --onyx: #170f22 #2a182c #462438 #704154 #ac625a;
+  --scene: #301f36 #553048 #8d4251 #bd5d50 #e98b59 #ffdf8c #71374a #442537 #2e1a2c #170f21;
+  --side: min(648px, max(384px, 100svh - 344px), 100vw - 72px);
+}
+* { box-sizing: border-box }
+body {
+  margin: 0; background: var(--sky); color: var(--ink);
+  font: 16px/1.35 "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+button, a, select {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 16px; border: 0; border-radius: 4px;
+  background: transparent; color: inherit; text-decoration: none; font: inherit;
+  cursor: pointer; transition: background-color var(--step), color var(--step);
+  touch-action: manipulation;
+}
+button:disabled { opacity: .4; cursor: default }
+button:not(:disabled):hover, a:hover { background-color: var(--key); color: var(--ink) }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; z-index: 3 }
+.primary { background: var(--accent); color: var(--deep); font-weight: 600 }
+.primary:not(:disabled):hover { background: var(--ink); color: var(--deep) }
+.icon { width: 20px; height: 20px; flex: none; fill: currentColor }
+.pixel { display: block; width: auto; height: 20px; fill: currentColor; max-width: 100% }
+svg { shape-rendering: crispEdges; vertical-align: middle }
+h1,h2,p { margin: 0; font: inherit }
+#land { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; image-rendering: pixelated }
+header {
+  background: var(--deep); border-bottom: 1px solid var(--key); padding: 0 4vw;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 80px;
+}
+.brand,.tabs,.tools,.player,.actions,.transport,.clock,.headline,.identity {
+  display: flex; align-items: center;
+}
+.brand { gap: 12px; color: var(--ink) }
+.brand .icon { width: 36px; height: 36px; color: var(--accent) }
+.brand .pixel { height: 21px }
+.tabs { align-self: stretch; gap: 8px; color: var(--sub) }
+.tabs a { height: 100%; border-radius: 0; position: relative; font-size: 15px }
+.tabs a[aria-current] { color: var(--accent) }
+.tabs a[aria-current]::after {
+  content: ""; height: 4px; background: currentColor; position: absolute; inset: auto 12px 0;
+}
+.tools { justify-self: end; gap: 12px }
+#help { width: 44px; padding: 0; color: var(--sub) }
+main {
+  display: flex; align-items: center; justify-content: center;
+  min-height: calc(100svh - 80px); gap: clamp(24px, 3vw, 56px); padding: 24px;
+}
+.arena { width: var(--side); flex: none }
+.player { min-height: 56px; gap: 12px; padding: 0 4px }
+.player:first-child { margin-bottom: 8px }
+.player:last-child { margin-top: 8px }
+.portrait { width: 44px; height: 44px; flex: none; background: var(--key); border: 2px solid var(--rule) }
+.portrait svg { width: 100%; height: 100% }
+.player.active .portrait { border-color: var(--accent) }
+.player-name { font-size: 18px; font-weight: 600; color: var(--ink); white-space: nowrap }
+.player.active .player-name::after {
+  content: ""; display: inline-block; margin-left: 12px; width: 8px; height: 12px;
+  background: var(--accent); clip-path: polygon(0 0,50% 0,50% 25%,100% 25%,100% 75%,50% 75%,50% 100%,0 100%);
+}
+.captures { display: flex; flex-wrap: wrap; margin-left: 8px }
+.captures svg { width: 24px; height: 24px; margin-left: -8px }
+.clock {
+  margin-left: auto; justify-content: center; color: var(--sub); background: var(--case);
+  padding: 0 12px; height: 40px; min-width: 112px; border: 2px solid var(--rule);
+}
+.clock .pixel { height: 21px }
+.active .clock { color: var(--accent); border-color: currentColor; background: var(--deep) }
+.frame { background: var(--deep); border: 4px solid var(--deep); outline: 2px solid var(--edge) }
+#board { display: grid; grid-template: repeat(8,1fr) / repeat(8,1fr); aspect-ratio: 1; user-select: none }
+#board button {
+  position: relative; border-radius: 0; min-height: 0; padding: 0; color: var(--deep);
+  background: var(--light); cursor: default; width: 100%; height: 100%;
+}
+#board .dark { background: var(--dark); color: var(--ink) }
+#board .source { background: var(--from); color: var(--mark) }
+#board .target,#board .selected { background: var(--to); color: var(--mark) }
+#board button.playable { cursor: pointer }
+#board button.playable:hover { outline: 3px solid var(--ink); outline-offset: -3px }
+#board button:focus-visible { outline: 4px double var(--deep); outline-offset: -5px }
+#board button.selected::after,#board button.legal::after {
+  content: ""; position: absolute; inset: 4%; border: 4px solid var(--mark);
+}
+#board .legal:not(.occupied)::after { inset: 40%; border: none; background: var(--deep); opacity: .58 }
+#board .legal.occupied::after {
+  clip-path: polygon(0 0,25% 0,25% 25%,75% 25%,75% 0,100% 0,100% 25%,75% 25%,75% 75%,100% 75%,100% 100%,75% 100%,75% 75%,25% 75%,25% 100%,0 100%,0 75%,25% 75%,25% 25%,0 25%);
+}
+#board .man { width: 90%; height: 90%; position: absolute; pointer-events: none }
+.coord { position: absolute; left: 3px; top: 1px; font-size: clamp(10px, var(--side) / 52, 13px); font-weight: 600 }
+.file { top: auto; left: auto; bottom: 1px; right: 3px }
+
+/* 2. A scoresheet with replay controls. */
+.panel {
+  background: var(--case); border: 2px solid var(--rule); width: 328px;
+  display: flex; flex-direction: column; min-width: 0; padding: 24px;
+}
+.identity { display: none }
+.headline { gap: 12px; color: var(--accent); min-height: 32px }
+.headline .pixel { height: 20px }
+#detail { margin: 8px 0 24px; color: var(--sub); font-size: 14px }
+.list-title {
+  border-top: 1px solid var(--rule); padding: 20px 0 12px; display: flex;
+  justify-content: space-between; align-items: center; font-weight: 600;
+}
+#counter { color: var(--muted); font-size: 14px; font-weight: 400 }
+#moves {
+  height: clamp(160px, 26vh, 280px); overflow: auto; scrollbar-color: var(--rule) var(--case);
+  scrollbar-width: thin; overscroll-behavior: contain;
+}
+.pair { display: grid; align-items: center; grid-template-columns: 40px 1fr 1fr; gap: 4px; height: 40px }
+.pair span { font-size: 14px; color: var(--muted); padding-left: 4px }
+.pair button { min-height: 36px; justify-content: flex-start; padding: 0 12px; border-radius: 2px }
+.pair button[aria-current] { color: var(--deep); background: var(--accent); font-weight: 600 }
+.empty { padding: 12px 0; color: var(--sub); font-size: 14px }
+.transport { gap: 4px; padding-top: 16px; border-top: 1px solid var(--rule) }
+.transport button,.actions button { flex: 1; padding: 0 8px; color: var(--sub) }
+.transport button { background: var(--key); color: var(--ink) }
+.transport button:not(:disabled):hover { background: var(--rule) }
+.actions { margin-top: 12px; gap: 8px; font-size: 14px }
+.actions button { white-space: nowrap }
+.pocket-only { display: none }
+[data-theme=pocket] main { flex-direction: row-reverse; gap: clamp(24px,5vw,80px); padding-block: 8px }
+[data-theme=pocket] #land { display: none }
+[data-theme=pocket] .panel { background: none; border: 0; padding: 0; width: 300px }
+[data-theme=pocket] .identity { display: flex; flex-direction: column; align-items: start; gap: 12px; margin-bottom: 40px }
+.identity .pixel { height: clamp(40px,6svh,64px) }
+.identity .pixel:last-child { color: var(--accent) }
+[data-theme=pocket] .frame { border: 8px solid var(--case); outline: 4px solid var(--rule) }
+[data-theme=pocket] .player { padding: 0; margin-block: 12px }
+[data-theme=pocket] #moves { height: clamp(120px, 20vh, 200px) }
+[data-theme=pocket] .clock { border: none; background: var(--key) }
+[data-theme=pocket] .active .clock { background: var(--accent); color: var(--deep) }
+[data-theme=pocket] .pair:nth-child(odd) { background: var(--case) }
+[data-theme=pocket] .brand .pixel { display: none }
+[data-theme=pocket] .pocket-only { display: block; color: var(--sub); font-size: 14px }
+[data-theme=dusk] main { flex-direction: column; gap: 12px; padding-block: 12px }
+[data-theme=dusk] .player { background: var(--deep); padding: 0 8px }
+[data-theme=dusk] .panel { width: var(--side); padding: 8px; background: var(--deep); border: none;
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 8px }
+[data-theme=dusk] .headline { padding-left: 8px }
+[data-theme=dusk] .headline .pixel { height: 14px }
+[data-theme=dusk] #detail,[data-theme=dusk] .list-title { display: none }
+[data-theme=dusk] #moves { height: auto; display: flex; grid-row: 2; overflow-y: hidden; min-height: 44px }
+[data-theme=dusk] .pair { display: flex; flex: none; margin-right: 8px }
+[data-theme=dusk] .pair button { padding: 0 8px }
+[data-theme=dusk] .transport { padding: 0; border: 0; grid-row: 2 }
+[data-theme=dusk] .actions { margin: 0; grid-column: 2; grid-row: 1 }
+[data-theme=dusk] .actions button { min-height: 36px }
+[data-theme=dusk] .transport button { width: 44px }
+
+/* 3. Dialogs and compact layouts. */
+dialog { padding: 24px; width: min(420px, 92vw); color: var(--ink); border: 2px solid var(--edge); background: var(--case) }
+dialog::backdrop { background: rgb(5 6 14 / 78%) }
+dialog h2 { font-size: 22px; font-weight: 600; margin-bottom: 16px }
+dialog p,dialog label { color: var(--sub); line-height: 1.55; margin: 12px 0; display: block }
+dialog .row { display: flex; gap: 12px; justify-content: flex-end; margin-top: 24px }
+select { width: 100%; background: var(--key); border: 1px solid var(--edge) }
+#promotions { display: flex; gap: 4px }
+#promotions button { background: var(--dark); flex: 1; padding: 4px }
+#promotions button:hover { background: var(--to) }
+#promotions svg { width: 100% }
+@media (max-width: 1030px) {
+  header { padding: 0 24px }
+  .tabs { gap: 0 }
+  .tabs a { padding: 0 12px }
+  .brand { gap: 8px }
+  .brand .pixel { height: 16px }
+  .tools { gap: 4px }
+  main,[data-theme=pocket] main { gap: 24px }
+  :root { --side: min(100vw - 400px, max(408px, 100svh - 256px)) }
+  .panel { width: 304px; padding: 20px }
+}
+@media (max-width: 860px) {
+  :root,[data-theme=dusk] { --side: min(calc(100vw - 40px), 560px) }
+  header { padding: 8px 16px 0; grid-template-columns: 1fr auto; min-height: 0; gap: 4px }
+  .brand .icon { width: 28px; height: 28px }
+  .brand .pixel { height: 16px }
+  .tabs { grid-area: 2 / 1 / 3 / -1; justify-content: center }
+  .tabs a { flex: 1; max-width: 172px; font-size: 14px; gap: 8px; padding: 0 4px }
+  .tools button { font-size: 14px; padding: 0 12px; min-height: 40px }
+  #help { padding: 0; width: 36px }
+  main,[data-theme=pocket] main,[data-theme=dusk] main { flex-direction: column; justify-content: start; gap: 12px; padding: 12px 0 24px }
+  .player { gap: 8px; min-height: 44px; padding: 0 4px; background: var(--deep) }
+  .portrait { width: 36px; height: 36px }
+  .player-name { font-size: 15px }
+  .clock { min-width: 88px; padding: 0 8px; height: 36px }
+  .clock .pixel { height: 16px }
+  .captures svg { width: 20px; height: 20px; margin-left: -8px }
+  .panel,[data-theme=pocket] .panel { width: var(--side); padding: 12px; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px }
+  [data-theme=pocket] .panel { padding: 0 }
+  [data-theme=pocket] .identity, [data-theme=pocket] .pocket-only { display: none }
+  [data-theme=pocket] .brand .pixel { display: block }
+  [data-theme=pocket] .player { margin-block: 8px }
+  [data-theme=pocket] .frame { border-width: 4px }
+  .headline .pixel { height: 15px }
+  #detail { display: none }
+  .actions { grid-column: 2; grid-row: 1; margin: 0; gap: 0 }
+  .actions button { min-height: 40px; width: 40px }
+  .actions span { display: none }
+  .list-title { display: none }
+  .transport { grid-area: 2 / 1 / 3 / -1; padding: 0; border: none }
+  #moves,[data-theme=pocket] #moves { grid-area: 3 / 1 / 4 / -1; height: 120px }
+  [data-theme=dusk] #moves { grid-area: 3 / 1 / 4 / -1 }
+  [data-theme=dusk] .transport { grid-area: 2 / 1 / 3 / -1 }
+}
+@media (max-width: 420px) {
+  .brand .pixel { height: 13px }
+  .brand { gap: 4px }
+  .tabs a { gap: 4px; font-size: 13px }
+  .tools .primary .icon { display: none }
+  .tools .primary { padding: 0 8px }
+  header { padding-inline: 12px }
+  .captures { max-width: 72px }
+  .player.active .player-name::after { margin-left: 4px }
+  .coord { font-size: 9px; left: 1px }
+  .file { right: 1px; left: auto }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none } }
+</style>
+</head>
+<body>
+<canvas id="land" aria-hidden="true"></canvas>
+<header>
+  <h1 class="brand" aria-label="Apex Chess">
+    <i data-icon="crown"></i><span data-pixel="Apex Chess"></span><span class="pocket-only">Local chess</span>
+  </h1>
+  <nav class="tabs" aria-label="Design prototypes">
+    <a href="#citadel"><i data-icon="castle"></i>Citadel</a>
+    <a href="#pocket"><i data-icon="pad"></i>Pocket</a>
+    <a href="#dusk"><i data-icon="sun"></i>Dusk</a>
+  </nav>
+  <div class="tools">
+    <button id="help" aria-label="How to play" title="How to play"><i data-icon="help"></i></button>
+    <button id="new" class="primary"><i data-icon="plus"></i>New game</button>
+  </div>
+</header>
+<main>
+  <section class="arena" aria-label="Chessboard">
+    <div class="player"></div>
+    <div class="frame"><div id="board" role="group" aria-label="Chessboard, use arrow keys to navigate, Enter to select"></div></div>
+    <div class="player"></div>
+  </section>
+  <aside class="panel" aria-label="Game controls">
+    <div class="identity" aria-hidden="true"><span data-pixel="Apex"></span><span data-pixel="Chess"></span></div>
+    <h2 class="headline" aria-live="polite" aria-atomic="true"></h2>
+    <p id="detail"></p>
+    <div class="list-title">Moves <span id="counter"></span></div>
+    <div id="moves" role="group" aria-label="Move history"></div>
+    <div class="transport">
+      <button id="first" title="Starting position" aria-label="Starting position"><i data-icon="first"></i></button>
+      <button id="prev" title="Previous move" aria-label="Previous move"><i data-icon="prev"></i></button>
+      <button id="next" title="Next move" aria-label="Next move"><i data-icon="next"></i></button>
+      <button id="last" title="Latest move" aria-label="Latest move"><i data-icon="last"></i></button>
+    </div>
+    <div class="actions">
+      <button id="flip" aria-label="Flip board" title="Flip board"><i data-icon="flip"></i><span>Flip board</span></button>
+      <button id="undo" aria-label="Undo move" title="Undo move"><i data-icon="undo"></i><span>Undo</span></button>
+    </div>
+  </aside>
+</main>
+<dialog id="setup" aria-labelledby="setup-title">
+  <form method="dialog">
+    <h2 id="setup-title">New local game</h2>
+    <p>Two players share this device. Starting a game replaces the current position and moves.</p>
+    <label for="duration">Time per player</label>
+    <select id="duration"><option value="0">Untimed</option><option value="180">3 minutes</option><option value="300">5 minutes</option><option value="600" selected>10 minutes</option></select>
+    <div class="row"><button value="cancel">Cancel</button><button class="primary" value="start">Start game</button></div>
+  </form>
+</dialog>
+<dialog id="guide" aria-labelledby="guide-title">
+  <h2 id="guide-title">How to play</h2>
+  <p>Play both sides on this device. The demo opens four moves into the Italian Game. Choose New game for a fresh board.</p>
+  <p>Pick a piece, then a marked square. With a keyboard, use the arrows and Enter. Escape clears a selection.</p>
+  <p>The clock starts on your first move. Reviewing earlier moves keeps the clock running. Jump to the latest move to continue playing.</p>
+  <p>Try Citadel, Pocket or Dusk to change the design. Refreshing the page restores the demo.</p>
+  <form method="dialog" class="row"><button class="primary">Back to board</button></form>
+</dialog>
+<dialog id="promotion" aria-labelledby="promote-title">
+  <h2 id="promote-title">Promote pawn</h2>
+  <div id="promotions"></div>
+  <form method="dialog" class="row"><button>Cancel</button></form>
+</dialog>
+<noscript>Enable JavaScript to use the Apex Chess prototypes.</noscript>
+<script>
+"use strict";
+const $ = selector => document.querySelector(selector);
+const root = document.documentElement;
+const token = name => getComputedStyle(root).getPropertyValue('--' + name).trim();
+const palette = name => token(name).split(/\s+/);
+
+// 4. Original five-by-seven display alphabet. Normal text stays selectable.
+const letters = {
+  A:[14,17,17,31,17,17,17], B:[30,17,17,30,17,17,30], C:[15,16,16,16,16,16,15],
+  D:[30,17,17,17,17,17,30], E:[31,16,16,30,16,16,31], F:[31,16,16,30,16,16,16],
+  G:[15,16,16,23,17,17,15], H:[17,17,17,31,17,17,17], I:[31,4,4,4,4,4,31],
+  J:[7,2,2,2,2,18,12], K:[17,18,20,24,20,18,17], L:[16,16,16,16,16,16,31],
+  M:[17,27,21,21,17,17,17], N:[17,25,25,21,19,19,17], O:[14,17,17,17,17,17,14],
+  P:[30,17,17,30,16,16,16], Q:[14,17,17,17,21,18,13], R:[30,17,17,30,20,18,17],
+  S:[15,16,16,14,1,1,30], T:[31,4,4,4,4,4,4], U:[17,17,17,17,17,17,14],
+  V:[17,17,17,17,17,10,4], W:[17,17,17,21,21,21,10], X:[17,17,10,4,10,17,17],
+  Y:[17,17,10,4,4,4,4], Z:[31,1,2,4,8,16,31],
+  0:[14,17,19,21,25,17,14], 1:[4,12,4,4,4,4,14], 2:[14,17,1,2,4,8,31],
+  3:[30,1,1,14,1,1,30], 4:[2,6,10,18,31,2,2], 5:[31,16,16,30,1,1,30],
+  6:[14,16,16,30,17,17,14], 7:[31,1,2,4,8,8,8], 8:[14,17,17,14,17,17,14],
+  9:[14,17,17,15,1,1,14], ':':[0,4,4,0,4,4,0], '-':[0,0,0,31,0,0,0]
+};
+function pixel(text) {
+  let x = 0, path = '';
+  for (const letter of text.toUpperCase()) {
+    if (letter === ' ') { x += 4; continue; }
+    const narrow = letter === ':';
+    letters[letter].forEach((bits, y) => {
+      for (let c = 0; c < 5; c++) {
+        if (bits & (16 >> c)) path += 'M' + (x + c - (narrow ? 2 : 0)) + ' ' + y + 'h1v1h-1Z';
+      }
+    });
+    x += narrow ? 2 : 6;
+  }
+  return '<svg class="pixel" role="img" aria-label="' + text + '" viewBox="0 0 ' +
+    (x - 1) + ' 7"><path d="' + path + '"/></svg>';
+}
+const icons = {
+  crown:'M0 3h2v2h2v2h2V5h1V2h2v3h1v2h2V5h2V3h2v5h-1v4H1V8H0zM1 13h14v2H1z',
+  castle:'M1 2h2v2h2V2h2v5h2V2h2v2h2V2h2v13H9v-4H7v4H1z',
+  pad:'M3 3h10v1h2v3h1v6h-3v-1h-2v-2H5v2H3v1H0V7h1V4h2zM3 6v1H2v1h1v1h1V8h1V7H4V6zM10 7v2h2V7zM12 5v2h2V5z',
+  sun:'M7 0h2v3H7zM1 4h2v2H1zM13 4h2v2h-2zM3 11V8h1V6h2V5h4v1h2v2h1v3zM0 12h16v1H0zM4 14h8v1H4z',
+  help:'M3 1h10v2h2v10h-2v2H3v-2H1V3h2zM5 4v2h2V5h2v2H7v3h2V9h2V4zM7 11v2h2v-2z',
+  plus:'M7 2h2v5h5v2H9v5H7V9H2V7h5z',
+  first:'M2 3h2v10H2zM6 7h2V5h2V3h2v10h-2v-2H8V9H6z',
+  prev:'M5 7h2V5h2V3h2v10H9v-2H7V9H5z',
+  next:'M11 7H9V5H7V3H5v10h2v-2h2V9h2z',
+  last:'M14 3h-2v10h2zM10 7H8V5H6V3H4v10h2v-2h2V9h2z',
+  flip:'M1 3h9V1h2v2h2v2h-2v2h-2V5H1zM15 13H6v2H4v-2H2v-2h2V9h2v2h9z',
+  undo:'M1 6h2V4h2V2h2v4h6v2h2v6h-2v-4h-2V8H7v4H5v-2H3V8H1z'
+};
+for (const el of document.querySelectorAll('[data-icon]')) {
+  el.outerHTML = '<svg aria-hidden="true" class="icon" viewBox="0 0 16 16"><path fill-rule="evenodd" d="' + icons[el.dataset.icon] + '"/></svg>';
+}
+for (const el of document.querySelectorAll('[data-pixel]')) el.outerHTML = pixel(el.dataset.pixel);
+
+// 5. Each line is a row of pixels on a 16 × 16 grid. The two sides use the same cuts.
+const base = ['...0111111110','..043333332210','.04333333222110','.00000000000000'];
+const sprites = {
+  p:['','','','......0000','.....044320','....04333210','....04333210','.....032210','.....000000','......0320','.....043210','....04332210',...base],
+  r:['','..0000.00.0000','..043004300320','..043333333210','..043333322210','...0322222210','....00000000','....04333210','....04333210','....04333210','....04333210','...0433332210',...base],
+  n:['','.....00..00','.....0400430','....043333210','...0433333220','..043003321210','.0433333321120','.0303320322110','.0322000432210','..000.04332210','.....043332210','....0433322210',...base],
+  b:['','.......00','......0430','.......00','......0430','.....043320','....04330210','....04303210','....04333210','.....032210','....00000000','....04333210',...base],
+  q:['.......00','......0430','..00...00...00','.0430.0430.0430','..00...00...00','..030.0330.030','..043033330320','...0433333210','...0333233210','....00000000','....04333210','...0433332210',...base],
+  k:['.......00','.....004300','.....043320','.....000000','.......00','..00000..00000','.04333300333210','.04333333332210','..033333332210','...0322222210','....00000000','...0433332210',...base],
+  avatar:['......000000','.....05555550','....0555000550','....050000.050','....0033320.0','...043333210','..04333333210','..04333333210','.0433333332210','.0000000000000','..03205550210','..03205050210','...032222210','..00032211000','.0433000003210','043332111233210']
+};
+let art = {};
+function prepareArt() {
+  for (const color of ['w','b']) {
+    const colors = [...palette(color === 'w' ? 'ivory' : 'onyx'),token('accent')];
+    for (const [type,rows] of Object.entries(sprites)) {
+      const paths = colors.map(() => '');
+      rows.forEach((row,y) => [...row].forEach((p,x) => {
+        if (p !== '.') paths[+p] += 'M' + x + ' ' + y + 'h1v1h-1Z';
+      }));
+      art[color + type] = '<svg class="man" aria-hidden="true" viewBox="0 0 16 16">' +
+        paths.map((path,i) => path ? '<path fill="' + colors[i] + '" d="' + path + '"/>' : '').join('') + '</svg>';
+    }
+  }
+}
+
+// 6. Paint only on theme or viewport changes. One art pixel spans about 3 CSS pixels.
+function landscape() {
+  if (root.dataset.theme === 'pocket') return;
+  const canvas = $('#land'), ctx = canvas.getContext('2d');
+  const w = canvas.width = Math.ceil(innerWidth / 3), h = canvas.height = Math.ceil(innerHeight / 3);
+  const sunset = root.dataset.theme === 'dusk', colors = palette('scene');
+  let seed = 245;
+  const rand = n => { seed = (seed * 16807) % 2147483647; return Math.floor(seed / 2147483647 * n); };
+  function rect(x,y,width,height,c) {
+    ctx.fillStyle = colors[c];
+    ctx.fillRect(Math.floor(x),Math.floor(y),Math.ceil(width),Math.ceil(height));
+  }
+  function disk(x,y,r,c) {
+    for (let i=-r; i<=r; i++) {
+      const dx = Math.round(Math.sqrt(r*r-i*i));
+      rect(x-dx,y+i,2*dx+1,1,c);
+    }
+  }
+  const horizons = sunset ? [.28,.39,.47,.54,.64] : [.33,.52,.62,.68,.76];
+  horizons.forEach((v,i) => rect(0,v*h,w,h,i));
+  for (let i=0; i<w*h/700; i++) {
+    const x=rand(w), y=rand(h*.49);
+    rect(x,y,1,1,2+rand(3));
+    if (i%16===0) { rect(x-1,y,3,1,3); rect(x,y-1,1,3,3); rect(x,y,1,1,5); }
+  }
+  const x = Math.floor(w * (sunset ? .81 : .085)), y = Math.floor(h * (sunset ? .53 : .26));
+  const radius = Math.max(8,Math.min(Math.round(w * (sunset ? .075 : .04)), Math.floor(h*.12)));
+  disk(x,y,radius,5);
+  if (!sunset) disk(x+Math.floor(radius*.45),y-Math.floor(radius*.35),radius-2,0);
+  else for(let j=2;j<radius;j+=5) rect(x-radius,y+j,radius*2+1,1+Math.floor(j/10),4);
+  for (let i=0;i<28;i++) {
+    const cx=rand(w), cy=Math.floor(h*(.35+rand(31)/100));
+    const shade=sunset ? 2 : 1;
+    for (let j=0;j<4;j++) rect(cx+j*6,cy+j*2,8+rand(44),1+rand(3),shade);
+  }
+  // Stagger the skyline, distant ridges and the dark foreground.
+  for (let layer=0;layer<3;layer++) {
+    let drift=0;
+    for (let i=0;i<w;i++) {
+      drift = Math.min(7,Math.max(-7,drift+rand(3)-1));
+      const ridge = 6*Math.sin(i/9+layer)+9*Math.sin(i/19-layer*5)+drift;
+      const top = h*(.63+layer*.095)+ridge*(sunset ? .65 : 1);
+      rect(i,top,1,h,6+layer);
+    }
+  }
+  if (sunset) {
+    function mesa(cx,base,width,height,c) {
+      for(let j=0;j<height;j++) {
+        const d=Math.floor(width*(.32+.17*j/height+.55*Math.pow(j/height,6)))+rand(2);
+        rect(cx-d,base-height+j,2*d,1,c);
+        if (j<height*.8) rect(cx+d-2,base-height+j,2,1,c-1);
+      }
+    }
+    mesa(w*.08,h*.81,46,h*.36,7); mesa(w*.16,h*.77,17,h*.21,7);
+    mesa(w*.96,h*.82,27,h*.29,8); mesa(w*.76,h*.86,48,h*.13,8);
+    for(let i=0;i<w;i++) rect(i,h*.88+8*Math.sin(i/34)+rand(2),1,h,9);
+    for(const i of [w*.05,w*.12,w*.86,w*.94]) {
+      const cy=h*.84-rand(15);
+      rect(i,cy,4,h,9); rect(i-6,cy+12,7,3,9); rect(i-6,cy+7,3,6,9);
+      rect(i+3,cy+8,6,3,9); rect(i+7,cy+4,2,6,9);
+    }
+    return;
+  }
+  function tower(cx,top,size,c,pointed) {
+    rect(cx-size,top,size*2,h,c);
+    rect(cx-size-2,top-5,size*2+4,6,c);
+    rect(cx-size,top+2,2,h,c-1);
+    if (pointed) {
+      for (let j=0;j<size+3;j++) rect(cx-j,top-2*size-10+2*j,2*j+1,2,c);
+      rect(cx,top-2*size-24,1,18,c);
+      rect(cx+1,top-2*size-23,9,4,4); rect(cx+7,top-2*size-22,7,4,3);
+    } else for(let j=-size-2;j<size+2;j+=5) rect(cx+j,top-8,3,4,c);
+    for(let row=0;row<8;row++) for(let col=-size+4;col<size-2;col+=5) {
+      rect(cx+col,top+6+row*11,2,4,rand(6)===0?5:c-1);
+    }
+  }
+  for(const [cx,top,size,c,pointed] of [
+    [.015,.49,9,7,1],[.11,.63,7,7,0],[.94,.53,10,7,1],[.99,.43,7,7,1],
+    [.07,.69,12,8,1],[.16,.65,9,8,0],[.89,.71,12,8,1],[.97,.64,10,8,0]
+  ]) tower(Math.floor(cx*w),Math.floor(top*h),size,c,pointed);
+  for(let i=0;i<w;i+=8) {
+    const top=h*.86+Math.floor(Math.sin(i/28)*6);
+    rect(i,top,8,h,9); rect(i,top-3,5,4,9);
+    if(rand(4)===1) rect(i+1,top+8,1,3,3);
+  }
+}
+</script>
+<script>
+"use strict";
+// 7. Local chess position. Index 0 is a8. Uppercase pieces belong to White.
+const file = i => i % 8;
+const row = i => Math.floor(i / 8);
+const coord = i => 'abcdefgh'[file(i)] + (8-row(i));
+const names = {p:'pawn', n:'knight', b:'bishop', r:'rook', q:'queen', k:'king'};
+const player = {w:'White', b:'Black'};
+const colorOf = p => !p ? null : p === p.toUpperCase() ? 'w' : 'b';
+const opposite = side => side === 'w' ? 'b' : 'w';
+const directions = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+const jumps = [[1,2],[-1,2],[1,-2],[-1,-2],[2,1],[-2,1],[2,-1],[-2,-1]];
+
+function initial(seconds) {
+  return {
+    board: [...'rnbqkbnrpppppppp', ...Array(32).fill(''), ...'PPPPPPPPRNBQKBNR'],
+    turn: 'w', rights: 'KQkq', ep: -1, quiet: 0, captured: [], time: {w:seconds,b:seconds}
+  };
+}
+function shift(i,dx,dy) {
+  const x = file(i)+dx, y = row(i)+dy;
+  return x<0 || x>7 || y<0 || y>7 ? -1 : y*8+x;
+}
+function attacked(board, square, by) {
+  const enemy = (i, kinds) => colorOf(board[i]) === by && kinds.includes(board[i].toLowerCase());
+  if (jumps.some(([x,y]) => enemy(shift(square,x,y),'n'))) return true;
+  if ([-1,1].some(dx => enemy(shift(square,dx,by==='w'?1:-1),'p'))) return true;
+  return directions.some(([x,y],dir) => {
+    let i = shift(square,x,y);
+    if (enemy(i,'k')) return true;
+    while (i !== -1 && !board[i]) i = shift(i,x,y);
+    return enemy(i,dir<4?'rq':'bq');
+  });
+}
+function checked(board,side) {
+  return attacked(board,board.indexOf(side==='w'?'K':'k'),opposite(side));
+}
+function after(state,move) {
+  const {from,to,promotion,castle} = move;
+  const board = state.board.slice(), piece = board[from], pawn = piece.toLowerCase()==='p';
+  const victim = pawn && to===state.ep ? row(from)*8+file(to) : to;
+  const taken = board[victim];
+  board[victim] = board[from] = '';
+  board[to] = promotion ? (state.turn==='w'?promotion.toUpperCase():promotion) : piece;
+  if (castle) {
+    const rook = from + (to>from ? 3 : -4);
+    board[(from+to)/2] = board[rook];
+    board[rook] = '';
+  }
+  let rights = state.rights;
+  for (const [square,flags] of [[0,'q'],[4,'kq'],[7,'k'],[56,'Q'],[60,'KQ'],[63,'K']]) {
+    if (square===from || square===to) for(const flag of flags) rights = rights.replace(flag,'');
+  }
+  return {
+    ...move, board, rights, turn:opposite(state.turn), taken,
+    ep: pawn && Math.abs(from-to)===16 ? (from+to)/2 : -1,
+    quiet: pawn || taken ? 0 : state.quiet+1,
+    captured: taken ? [...state.captured,taken] : state.captured
+  };
+}
+function legal(state) {
+  const {board,turn,ep,rights} = state, candidates = [];
+  board.forEach((piece,from) => {
+    if (colorOf(piece)!==turn) return;
+    const type = piece.toLowerCase();
+    function add(to) {
+      if (to===-1 || colorOf(board[to])===turn) return;
+      if (type==='p' && (row(to)===0 || row(to)===7)) {
+        for (const promotion of 'qrbn') candidates.push({from,to,promotion});
+      } else candidates.push({from,to});
+    }
+    if (type==='p') {
+      const dy = turn==='w' ? -1 : 1, step = shift(from,0,dy);
+      if (!board[step]) {
+        add(step);
+        if (row(from)===(turn==='w'?6:1) && !board[from+16*dy]) add(from+16*dy);
+      }
+      for (const dx of [-1,1]) {
+        const to = shift(from,dx,dy);
+        if (board[to] || to===ep) add(to);
+      }
+    } else if (type==='n') {
+      for (const [dx,dy] of jumps) add(shift(from,dx,dy));
+    } else {
+      directions.forEach(([dx,dy],index) => {
+        if ((type==='r' && index>=4) || (type==='b' && index<4)) return;
+        for(let i=shift(from,dx,dy); i!==-1; i=shift(i,dx,dy)) {
+          add(i);
+          if (board[i] || type==='k') break;
+        }
+      });
+      if (type==='k' && !checked(board,turn)) {
+        for(const sign of [-1,1]) {
+          const flag = sign===1?'k':'q';
+          if(!rights.includes(turn==='w'?flag.toUpperCase():flag)) continue;
+          if(board[from+sign] || board[from+sign*2] || (sign===-1 && board[from-3])) continue;
+          if(!attacked(board,from+sign,opposite(turn))) candidates.push({from,to:from+sign*2,castle:true});
+        }
+      }
+    }
+  });
+  return candidates.filter(move => !checked(after(state,move).board,turn));
+}
+
+function notation(before,move,result) {
+  const {from,to,promotion,castle} = move, piece = before.board[from].toUpperCase();
+  const suffix = checked(result.board,result.turn) ? (result.options.length?'+':'#') : '';
+  if (castle) return (to>from?'O-O':'O-O-O')+suffix;
+  let prefix = piece==='P' ? (result.taken ? coord(from)[0] : '') : piece;
+  const others = before.options.filter(m => m.to===to && m.from!==from && before.board[m.from]===before.board[from]);
+  if (piece!=='P' && others.length) {
+    if (!others.some(m=>file(m.from)===file(from))) prefix += coord(from)[0];
+    else if (!others.some(m=>row(m.from)===row(from))) prefix += coord(from)[1];
+    else prefix += coord(from);
+  }
+  return prefix + (result.taken?'x':'') + coord(to) + (promotion?'='+promotion.toUpperCase():'') + suffix;
+}
+
+let historyList, cursor, selection, flipped = false, focusIndex = 52;
+let duration, runningSince, timedOut;
+const current = () => historyList[cursor];
+const live = () => historyList.at(-1);
+const reviewing = () => cursor !== historyList.length-1;
+function clockNow() {
+  const {time,turn} = live(), out = {...time};
+  if (runningSince !== null) out[turn] = Math.max(0,time[turn]-(performance.now()-runningSince)/1000);
+  return out;
+}
+function reset(seconds) {
+  duration = seconds;
+  runningSince = timedOut = selection = null;
+  historyList = [initial(seconds)];
+  cursor = 0;
+  current().options = legal(current());
+}
+function play(move, demo=false) {
+  const before = live(), next = after(before,move);
+  next.time = clockNow();
+  if (duration && next.time[before.turn]<=0) { tick(); return; }
+  next.options = legal(next);
+  next.label = notation(before,move,next);
+  if (!next.options.length) next.end = checked(next.board,next.turn) ? player[before.turn]+' wins' : 'Stalemate';
+  const material = next.board.join('').toLowerCase().replace(/k/g,'');
+  if (!next.end && (!material || /^[bn]$/.test(material))) next.end = 'Draw';
+  if (!next.end && next.quiet>=100) next.end = 'Draw';
+  next.demo = demo;
+  historyList.push(next);
+  cursor++;
+  selection = null;
+  runningSince = demo || !duration || next.end ? null : performance.now();
+}
+
+// A real opening line gives each prototype the same piece distribution and replay.
+reset(600);
+for (const pair of ['e2e4','e7e5','g1f3','b8c6','f1c4','f8c5','c2c3','g8f6']) {
+  play(live().options.find(m => coord(m.from)+coord(m.to)===pair),true);
+}
+</script>
+<script>
+"use strict";
+// 8. The board keeps its buttons across renders so keyboard focus survives a move.
+const squares = Array.from({length:64},(_,i) => {
+  const button = document.createElement('button');
+  button.addEventListener('click',() => selectSquare(flipped ? 63-i : i));
+  $('#board').append(button);
+  return button;
+});
+function squareAt(i) { return squares[flipped?63-i:i]; }
+function renderBoard() {
+  const {board,from,to,options,turn,end} = current();
+  const canPlay = !reviewing() && !end && !timedOut;
+  squares.forEach((button,j) => {
+    const i = flipped?63-j:j, piece = board[i], side = colorOf(piece);
+    const target = selection!==null && options.some(m=>m.from===selection && m.to===i);
+    const source = canPlay && side===turn && options.some(m=>m.from===i);
+    button.className = [
+      (row(i)+file(i))%2 ? 'dark' : '', i===from?'source':'', i===to?'target':'',
+      selection===i?'selected':'', target?'legal':'', piece?'occupied':'', source || target?'playable':''
+    ].join(' ');
+    button.tabIndex = focusIndex===i ? 0 : -1;
+    button.dataset.square = coord(i);
+    button.setAttribute('aria-pressed',String(selection===i));
+    button.setAttribute('aria-label',coord(i)+(piece?' '+player[side]+' '+names[piece.toLowerCase()]:' empty')+
+      (target?' legal move':'')+(i===to?' last move':''));
+    button.innerHTML = (piece ? art[side+piece.toLowerCase()] : '') +
+      (file(j)===0?'<span class="coord">'+coord(i)[1]+'</span>':'')+
+      (row(j)===7?'<span class="coord file">'+coord(i)[0]+'</span>':'');
+  });
+}
+function selectSquare(i) {
+  if (reviewing()) { $('.headline').innerHTML = pixel('Go to latest'); return; }
+  if (live().end || timedOut) return;
+  focusIndex = i;
+  const matches = live().options.filter(m=>m.from===selection && m.to===i);
+  if (matches.length>1) {
+    const list = $('#promotions');
+    list.replaceChildren();
+    for (const move of matches) {
+      const button = document.createElement('button');
+      button.setAttribute('aria-label',names[move.promotion]);
+      button.title = names[move.promotion];
+      button.innerHTML = art[live().turn+move.promotion];
+      button.onclick = () => {
+        $('#promotion').close();
+        if (!timedOut) play(move);
+        render();
+      };
+      list.append(button);
+    }
+    $('#promotion').showModal();
+  } else if (matches.length) {
+    play(matches[0]);
+    render();
+  } else {
+    selection = i!==selection && live().options.some(m=>m.from===i) ? i : null;
+    renderBoard();
+  }
+}
+$('#board').addEventListener('keydown',e => {
+  const delta = {ArrowUp:[0,-1],ArrowDown:[0,1],ArrowRight:[1,0],ArrowLeft:[-1,0]}[e.key];
+  if (e.key==='Escape') { selection=null; renderBoard(); return; }
+  if (!delta) return;
+  e.preventDefault();
+  const next = shift(focusIndex,...delta.map(n=>flipped?-n:n));
+  if (next !== -1) {
+    squareAt(focusIndex).tabIndex = -1;
+    focusIndex = next;
+    squareAt(next).tabIndex = 0;
+    squareAt(next).focus();
+  }
+});
+
+function renderPlayers() {
+  const state=current();
+  document.querySelectorAll('.player').forEach((el,i) => {
+    const side = (flipped ? !i : i) ? 'w':'b';
+    const captured = state.captured.filter(p=>colorOf(p)!==side);
+    const label = captured.length?'Captured '+captured.map(p=>names[p.toLowerCase()]).join(', '):'';
+    el.classList.toggle('active',state.turn===side && !state.end && !timedOut);
+    el.innerHTML = '<div class="portrait">'+art[side+'avatar']+'</div><span class="player-name">'+
+      player[side]+'</span><div class="captures" title="'+label+'">'+
+      captured.map(p=>art[colorOf(p)+p.toLowerCase()]).join('')+
+      '</div><div class="clock" data-side="'+side+'"></div>';
+  });
+  tick();
+}
+function tick() {
+  const times = clockNow();
+  if (runningSince !== null && times[live().turn]===0) {
+    timedOut = live().turn;
+    live().time = times;
+    runningSince = selection = null;
+    cursor = historyList.length-1;
+    $('#promotion').close();
+    render();
+    return;
+  }
+  for(const clock of document.querySelectorAll('.clock')) {
+    const s = Math.ceil(times[clock.dataset.side]);
+    const pad = n => String(n).padStart(2,'0');
+    const text = duration ? pad(Math.floor(s/60))+':'+pad(s%60) : 'Untimed';
+    if (clock.dataset.value===text) continue;
+    clock.dataset.value = text;
+    if (duration) clock.innerHTML = pixel(text);
+    else clock.textContent = text;
+  }
+}
+function navigate(i) {
+  selection = null;
+  cursor = Math.max(0,Math.min(i,historyList.length-1));
+  render();
+}
+function keepMoveVisible() {
+  const list=$('#moves'), target=list.querySelector('[aria-current]');
+  if (!target) { list.scrollTo(0,0); return; }
+  const a=list.getBoundingClientRect(), b=target.getBoundingClientRect();
+  if (b.bottom>a.bottom) list.scrollTop += b.bottom-a.bottom+2;
+  if (b.top<a.top) list.scrollTop -= a.top-b.top+2;
+  if (b.right>a.right) list.scrollLeft += b.right-a.right+8;
+  if (b.left<a.left) list.scrollLeft -= a.left-b.left+8;
+}
+function renderMoves() {
+  const list=$('#moves');
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.move : null;
+  // The number of rows changes only when playing, undoing or starting a new game.
+  if (list.dataset.length!==String(historyList.length)) {
+    list.dataset.length = historyList.length;
+    list.innerHTML = historyList.length===1 ? '<p class="empty">Pick a white piece to begin</p>' : '';
+    let pair;
+    for(let i=1;i<historyList.length;i++) {
+      if (i%2===1) {
+        pair=document.createElement('div');
+        pair.className='pair';
+        pair.innerHTML='<span>'+Math.ceil(i/2)+'.</span>';
+        list.append(pair);
+      }
+      const button=document.createElement('button');
+      button.textContent=historyList[i].label;
+      button.dataset.move=i;
+      button.setAttribute('aria-label',Math.ceil(i/2)+' '+(i%2?'White':'Black')+' '+historyList[i].label);
+      button.onclick=()=>navigate(i);
+      pair.append(button);
+    }
+  }
+  for(const button of list.querySelectorAll('button')) {
+    if (+button.dataset.move===cursor) button.setAttribute('aria-current','step');
+    else button.removeAttribute('aria-current');
+    if (button.dataset.move===focused) button.focus({preventScroll:true});
+  }
+  $('#counter').textContent = cursor+' / '+(historyList.length-1);
+  $('#counter').title = 'Plies reviewed out of total plies';
+  $('#prev').disabled=$('#first').disabled=cursor===0;
+  $('#next').disabled=$('#last').disabled=!reviewing();
+  $('#undo').disabled=reviewing() || cursor===0 || !!timedOut;
+  keepMoveVisible();
+}
+function render() {
+  const state = current();
+  let title = player[state.turn]+' to move';
+  if (checked(state.board,state.turn)) title=player[state.turn]+' in check';
+  if (state.end) title=state.end;
+  if (timedOut) title=player[opposite(timedOut)]+' wins';
+  if (reviewing()) title='Replay '+cursor;
+  $('.headline').innerHTML = pixel(title);
+  $('#detail').textContent = reviewing() ? 'Jump to the end to play' : timedOut ? 'Time expired' :
+    state.end ? (state.end.includes('wins')?'Checkmate':'Game over') :
+    cursor===8 && state.demo ? 'Italian Game · Local demo' :
+    'Local game · '+(duration?duration/60+' min':'Untimed');
+  renderBoard();
+  renderPlayers();
+  renderMoves();
+}
+$('#first').onclick=()=>navigate(0);
+$('#last').onclick=()=>navigate(historyList.length-1);
+$('#prev').onclick=()=>navigate(cursor-1);
+$('#next').onclick=()=>navigate(cursor+1);
+$('#flip').onclick=()=>{ flipped=!flipped; render(); };
+$('#undo').onclick=()=>{
+  historyList.pop();
+  runningSince = duration && historyList.length>1 && !live().demo ? performance.now() : null;
+  navigate(historyList.length-1);
+};
+$('#help').onclick=()=>$('#guide').showModal();
+$('#new').onclick=()=>{
+  $('#setup').returnValue='';
+  $('#duration').value=String(duration);
+  $('#setup').showModal();
+};
+$('#setup').onclose=()=>{
+  if ($('#setup').returnValue==='start') {
+    reset(Number($('#duration').value));
+    focusIndex=52;
+    render();
+  }
+};
+function changeTheme() {
+  const routes = {citadel:'Citadel',pocket:'Pocket',dusk:'Dusk'};
+  const key = location.hash.slice(1);
+  const theme = Object.hasOwn(routes,key)?key:'citadel';
+  root.dataset.theme=theme;
+  document.title='Apex Chess · '+routes[theme];
+  $('meta[name=theme-color]').content = token('sky');
+  for(const link of document.querySelectorAll('.tabs a')) {
+    if (link.hash==='#'+theme) link.setAttribute('aria-current','page');
+    else link.removeAttribute('aria-current');
+  }
+  prepareArt();
+  landscape();
+  render();
+}
+window.addEventListener('hashchange',changeTheme);
+window.addEventListener('resize',()=>{ landscape(); keepMoveVisible(); });
+changeTheme();
+setInterval(()=>{ if (runningSince!==null) tick(); },200);
+</script>
+</body>
+</html>
