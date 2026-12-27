@@ -85,6 +85,12 @@ header {
 .player .level { margin-left: auto; color: var(--accent); font-size: 14px }
 #advice { color: var(--accent); font-weight: bold }
 #lesson { border-top: 1px solid var(--edge); padding-top: 12px }
+.rating { display: flex; align-items: center; justify-content: space-between }
+#rating { color: var(--accent); font-weight: bold; font-size: 20px }
+.dial { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 12px }
+.dial button { background: var(--key); padding: 0; font-size: 22px }
+#strength { margin: 0; width: 100%; min-width: 0; height: 40px; accent-color: var(--accent); cursor: pointer }
+#training .fine { font-size: 13px; margin-bottom: 0 }
 main {
   display: flex; align-items: center; justify-content: center;
   min-height: calc(100svh - 80px); gap: clamp(24px, 3vw, 56px); padding: 24px;
@@ -136,15 +142,17 @@ main {
 .burst { position: absolute; inset: 0; pointer-events: none; z-index: 3 }
 .burst .man { inset: 5% }
 .shockwave { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
+[data-theme=pocket] .shockwave, [data-theme=dusk] .shockwave { display: none }
 .shockwave path { fill: none; stroke: var(--deep); stroke-width: 2 }
 .shockwave path + path { stroke: var(--accent); stroke-width: 1 }
 .echo { opacity: 0; z-index: 1 }
 .echo path { fill: var(--accent) }
 .echo path:first-child { fill: var(--deep) }
-.rush, .mate-banner {
+.rush, .mate-banner, .strike {
   position: absolute; pointer-events: none; width: 800%; z-index: 1;
 }
 .rush { height: 800%; overflow: hidden }
+.strike { height: 800%; overflow: hidden; z-index: 3; fill: none }
 .mate-banner {
   z-index: 5; height: 135%; display: flex; align-items: center; justify-content: center;
   background: var(--deep); color: var(--accent); gap: 5%;
@@ -347,9 +355,14 @@ select { width: 100%; background: var(--key); border: 1px solid var(--edge) }
   <form method="dialog">
     <h2 id="training-title">Play the bot</h2>
     <p>Practice without a clock. Ask Coach for a hint or undo a turn to try another idea.</p>
-    <label for="strength">Difficulty</label>
-    <select id="strength"><option>Easy</option><option>Medium</option><option>Hard</option></select>
+    <div class="rating"><label for="strength">Bot strength</label><output id="rating" for="strength"></output></div>
+    <div class="dial">
+      <button type="button" id="lower" aria-label="Decrease strength by 100">−</button>
+      <input id="strength" type="range" min="100" max="3000" step="100" value="800" aria-describedby="scale">
+      <button type="button" id="higher" aria-label="Increase strength by 100">+</button>
+    </div>
     <p id="style-note" aria-live="polite"></p>
+    <p id="scale" class="fine">100–3000 · Elo-style practice levels. These ratings haven’t been measured in tournament play.</p>
     <label for="side">Your pieces</label>
     <select id="side"><option value="w">White · move first</option><option value="b">Black · bot moves first</option></select>
     <p>Starting replaces the current game.</p>
@@ -733,11 +746,21 @@ function evaluate(state) {
   });
   return score;
 }
+const maxLevel = 3000;
+function botProfile(level) {
+  const gap = (maxLevel-level)/(maxLevel-100);
+  return {
+    mistake: .9*gap**2,
+    margin: Math.round(160*gap**1.45),
+    depth: level<700 ? 1 : level<1500 ? 2 : level<2400 ? 3 : 4,
+    budget: 60+level/12
+  };
+}
 function chooseMove(state, level) {
   const random = list => list[Math.floor(Math.random()*list.length)];
-  if (level==='Easy' && Math.random()<.65) return random(state.options);
-  const depth = {Easy:1,Medium:2,Hard:3}[level];
-  const deadline = performance.now()+220;
+  const {mistake,margin,depth,budget} = botProfile(level);
+  if (Math.random()<mistake) return random(state.options);
+  const deadline = performance.now()+budget;
   let expired = false;
   function search(s,remaining,alpha,beta) {
     if (performance.now()>deadline) { expired=true; return 0; }
@@ -758,15 +781,17 @@ function chooseMove(state, level) {
   let ranked = state.options.map(move=>({move,score:0}));
   for (let d=1;d<=depth;d++) {
     const pass = [];
+    let best = -Infinity;
     for (const {move} of ranked) {
-      const score = -search(after(state,move),d-1,-Infinity,Infinity);
+      // Prune only moves outside the full range this level would consider.
+      const score = -search(after(state,move),d-1,-Infinity,-best+margin+1);
       if (expired) break;
+      best = Math.max(best,score);
       pass.push({move,score});
     }
     if (expired) break;
     ranked = pass.sort((a,b)=>b.score-a.score);
   }
-  const margin = level==='Medium' ? 18 : 0;
   return random(ranked.filter(r=>r.score>=ranked[0].score-margin)).move;
 }
 function scheduleReply() {
@@ -781,7 +806,7 @@ function scheduleReply() {
 function coach() {
   const state = live();
   if (!practice || botsTurn() || reviewing() || state.end) return;
-  const move = chooseMove(state,'Hard'), next = after(state,move);
+  const move = chooseMove(state,maxLevel), next = after(state,move);
   next.options = legal(next);
   const label = notation(state,move,next);
   const piece = names[state.board[move.from].toLowerCase()];
@@ -861,6 +886,49 @@ function renderBoard() {
       (row(j)===7?'<span class="coord file">'+coord(i)[0]+'</span>':'');
   });
 }
+// The viewBox spans the entire board in units of 100 per square.
+function themeStrike(layer,x,y,impact) {
+  const theme = root.dataset.theme;
+  const lightning = theme==='citadel', pulse = theme==='pocket';
+  const height = y*100+50;
+  let shapes = '';
+  if (lightning) {
+    const bolt = `M0 0 L28 -72 H-4 L35 -151 H6 L-9 -${Math.max(height,190)}`;
+    shapes = `<path d="${bolt}" stroke="var(--deep)" stroke-width="20"/>
+      <path d="${bolt}" stroke="var(--accent)" stroke-width="13"/>
+      <path d="${bolt} M15 -115 L-37 -85 H-22 L-72 -42 M9 -151 L62 -121 H48 L84 -93"
+        stroke="var(--ink)" stroke-width="5"/>`;
+  } else if (pulse) {
+    shapes = [0,1,2].map(i=>`<rect x="-50" y="-50" width="100" height="100"
+      stroke="var(--${i===1?'ink':'accent'})" stroke-width="${6-i}" stroke-dasharray="${i===1?'9 4':'none'}"/>`).join('');
+  } else {
+    shapes = Array.from({length:12},(_,i)=>`<path transform="rotate(${i*30})"
+      d="M-9 -32 L-15 -74 L-5 -64 L0 -${i%2?109:154} L15 -55 L9 -32 Z"
+      fill="var(--${i%2?'ink':'accent'})" stroke="var(--deep)" stroke-width="2"/>`).join('');
+  }
+  layer.insertAdjacentHTML('beforeend',`<svg class="strike" style="left:${-100*x}%;top:${-100*y}%" viewBox="0 0 800 800">
+    <g transform="translate(${x*100+50} ${height})"><g>${shapes}</g></g></svg>`);
+  const fx = layer.lastElementChild.querySelector('g g');
+  if (lightning) {
+    fx.animate([
+      {transform:'translateY(-'+height+'px)',opacity:0},
+      {transform:'translateY(0)',opacity:1,offset:.46},
+      {transform:'translateY(0)',opacity:0}
+    ],{delay:impact-125,duration:270,easing:'steps(12)',fill:'both'});
+  } else if (pulse) {
+    Array.from(fx.children).forEach((rect,i)=>rect.animate([
+      {transform:'scale(.5)',opacity:0},{transform:'scale(1)',opacity:1,offset:.28},
+      {transform:'scale(3.3)',opacity:0}
+    ],{delay:impact-50+i*55,duration:290,easing:'steps(9)',fill:'both'}));
+  } else {
+    fx.animate([
+      {transform:'rotate(-24deg) scale(.2)',opacity:0},
+      {transform:'rotate(0deg) scale(.9)',opacity:1,offset:.38},
+      {transform:'rotate(24deg) scale(1.45)',opacity:0}
+    ],{delay:impact-25,duration:360,easing:'steps(14)',fill:'both'});
+  }
+}
+
 // Anchor the cinematic layer to the destination so a redraw removes it automatically.
 function captureFocus(to, impact, mate) {
   const index = flipped ? 63-to : to;
@@ -882,6 +950,7 @@ function captureFocus(to, impact, mate) {
     {delay:impact-330,duration:500,fill:'both'});
   rush.querySelector('g g').animate([{transform:'scale(1.7)'},{transform:'scale(.64)'}],
     {delay:impact-330,duration:360,easing:'steps(12)',fill:'both'});
+  themeStrike(layer,x,y,impact);
   if (mate) {
     const banner = document.createElement('span');
     banner.className = 'mate-banner';
@@ -895,7 +964,7 @@ function captureFocus(to, impact, mate) {
       {transform:'scaleY(1)',offset:.88},{transform:'scaleY(0)'}
     ], {delay:impact+160,duration:1350,fill:'both',easing:'steps(24)'});
   }
-  setTimeout(()=>layer.remove(),impact+(mate?1550:200));
+  setTimeout(()=>layer.remove(),impact+(mate?1550:380));
 }
 
 // Animate only a newly committed capture. A board redraw discards every effect.
@@ -1059,7 +1128,7 @@ function renderPlayers() {
       (practice ? side===practice.side?'You':'Bot' : player[side])+'</span><div class="captures" title="'+label+'">'+
       captured.map(p=>art[colorOf(p)+p.toLowerCase()]).join('')+
       '</div>'+(practice ? side===practice.side ?
-        '<button class="coach">Coach</button>' : '<span class="level">'+practice.level+'</span>' :
+        '<button class="coach">Coach</button>' : '<span class="level">'+practice.level+' Elo</span>' :
         '<div class="clock" data-side="'+side+'"></div>');
     const help = el.querySelector('.coach');
     if (help) {
@@ -1170,22 +1239,29 @@ $('#undo').onclick=()=>{
   navigate(historyList.length-1);
 };
 $('#help').onclick=()=>$('#guide').showModal();
-$('#strength').onchange=()=>{
-  $('#style-note').textContent = {
-    Easy:'Often misses threats. Practice spotting loose pieces.',
-    Medium:'Considers your reply. Practice safe trades and defense.',
-    Hard:'Looks up to three half-moves ahead. Watch for tactics.'
-  }[$('#strength').value];
-};
+const strength = $('#strength');
+function updateRating() {
+  const level = strength.valueAsNumber;
+  $('#rating').value = level+' Elo'+(level===maxLevel?' · Max':'');
+  $('#lower').disabled = level===100;
+  $('#higher').disabled = level===maxLevel;
+  $('#style-note').textContent = level<700 ? 'Beginner · Spot loose pieces and practice safe captures.' :
+    level<1500 ? 'Developing · Plan for the bot’s reply before you move.' :
+    level<2400 ? 'Advanced · Look for forks, pins and counterattacks.' :
+    'Expert · Check forcing moves and calculate trades.';
+}
+strength.oninput=updateRating;
+$('#lower').onclick=()=>{ strength.stepDown(); updateRating(); };
+$('#higher').onclick=()=>{ strength.stepUp(); updateRating(); };
 $('#practice').onclick=()=>{
   $('#training').returnValue='';
-  $('#strength').onchange();
+  updateRating();
   $('#training').showModal();
 };
 $('#training').onclose=()=>{
   if ($('#training').returnValue!=='start') return;
   reset(0);
-  practice={side:$('#side').value,level:$('#strength').value};
+  practice={side:$('#side').value,level:strength.valueAsNumber};
   flipped=practice.side==='b';
   focusIndex=flipped?12:52;
   render();
