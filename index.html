@@ -79,6 +79,12 @@ header {
 }
 .tools { justify-self: end; gap: 12px }
 #help { width: 44px; padding: 0; color: var(--sub) }
+#practice { color: var(--accent); border: 1px solid var(--edge); padding: 0 10px }
+#board .suggested { box-shadow: inset 0 0 0 4px var(--accent), inset 0 0 0 6px var(--deep) }
+.player .coach { margin-left: auto; background: var(--accent); color: var(--deep); font-weight: bold }
+.player .level { margin-left: auto; color: var(--accent); font-size: 14px }
+#advice { color: var(--accent); font-weight: bold }
+#lesson { border-top: 1px solid var(--edge); padding-top: 12px }
 main {
   display: flex; align-items: center; justify-content: center;
   min-height: calc(100svh - 80px); gap: clamp(24px, 3vw, 56px); padding: 24px;
@@ -280,6 +286,19 @@ select { width: 100%; background: var(--key); border: 1px solid var(--edge) }
   .coord { font-size: 9px; left: 1px }
   .file { right: 1px; left: auto }
 }
+@media (min-width:861px) and (max-width:1120px) {
+  header { grid-template-columns: auto 1fr auto }
+  .tabs { justify-content:center }
+  .tabs a { padding-inline: 8px }
+  .tools { gap:4px }
+}
+@media (max-width:480px) {
+  .brand .pixel,[data-theme=pocket] .brand .pixel { display:none }
+  #practice { padding-inline:8px }
+  .player .coach { padding-inline:10px; min-height:36px }
+  dialog { padding:16px }
+  dialog .row button { padding-inline:10px }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none } }
 </style>
 </head>
@@ -296,6 +315,7 @@ select { width: 100%; background: var(--key); border: 1px solid var(--edge) }
   </nav>
   <div class="tools">
     <button id="help" aria-label="How to play" title="How to play"><i data-icon="help"></i></button>
+    <button id="practice">Play bot</button>
     <button id="new" class="primary"><i data-icon="plus"></i>New game</button>
   </div>
 </header>
@@ -323,6 +343,28 @@ select { width: 100%; background: var(--key); border: 1px solid var(--edge) }
     </div>
   </aside>
 </main>
+<dialog id="training" aria-labelledby="training-title">
+  <form method="dialog">
+    <h2 id="training-title">Play the bot</h2>
+    <p>Practice without a clock. Ask Coach for a hint or undo a turn to try another idea.</p>
+    <label for="strength">Difficulty</label>
+    <select id="strength"><option>Easy</option><option>Medium</option><option>Hard</option></select>
+    <p id="style-note" aria-live="polite"></p>
+    <label for="side">Your pieces</label>
+    <select id="side"><option value="w">White · move first</option><option value="b">Black · bot moves first</option></select>
+    <p>Starting replaces the current game.</p>
+    <div class="row"><button value="cancel">Cancel</button><button class="primary" value="start">Start practice</button></div>
+  </form>
+</dialog>
+<dialog id="coach" aria-labelledby="coach-title">
+  <form method="dialog">
+    <h2 id="coach-title">Coach</h2>
+    <p id="context"></p>
+    <p id="advice"></p>
+    <p id="lesson"></p>
+    <div class="row"><button value="close">Close</button><button class="primary" value="show">Show move</button></div>
+  </form>
+</dialog>
 <dialog id="setup" aria-labelledby="setup-title">
   <form method="dialog">
     <h2 id="setup-title">New local game</h2>
@@ -334,7 +376,8 @@ select { width: 100%; background: var(--key); border: 1px solid var(--edge) }
 </dialog>
 <dialog id="guide" aria-labelledby="guide-title">
   <h2 id="guide-title">How to play</h2>
-  <p>Play both sides on this device. The demo opens four moves into the Italian Game. Choose New game for a fresh board.</p>
+  <p>Choose Play bot for untimed practice or New game for two players sharing this device. The demo opens four moves into the Italian Game.</p>
+  <p>In practice, Coach explains a candidate move. Undo takes back your move and the bot’s reply. Use the history controls to review the game.</p>
   <p>Pick a piece, then a marked square. With a keyboard, use the arrows and Enter. Escape clears a selection.</p>
   <p>The clock starts on your first move. Reviewing earlier moves keeps the clock running. Jump to the latest move to continue playing.</p>
   <p>Try Citadel, Pocket or Dusk to change the design. Refreshing the page restores the demo.</p>
@@ -539,8 +582,9 @@ function shift(i,dx,dy) {
   const x = file(i)+dx, y = row(i)+dy;
   return x<0 || x>7 || y<0 || y>7 ? -1 : y*8+x;
 }
-function attacked(board, square, by) {
-  const enemy = (i, kinds) => colorOf(board[i]) === by && kinds.includes(board[i].toLowerCase());
+function attacked(board, square, by, onlyFrom) {
+  const enemy = (i, kinds) => (onlyFrom===undefined || i===onlyFrom) &&
+    colorOf(board[i]) === by && kinds.includes(board[i].toLowerCase());
   if (jumps.some(([x,y]) => enemy(shift(square,x,y),'n'))) return true;
   if ([-1,1].some(dx => enemy(shift(square,dx,by==='w'?1:-1),'p'))) return true;
   return directions.some(([x,y],dir) => {
@@ -636,6 +680,8 @@ function notation(before,move,result) {
 
 let historyList, cursor, selection, flipped = false, focusIndex = 52;
 let duration, runningSince, timedOut;
+let practice = null, replyTimer, hint;
+const botsTurn = () => practice && live().turn!==practice.side;
 const current = () => historyList[cursor];
 const live = () => historyList.at(-1);
 const reviewing = () => cursor !== historyList.length-1;
@@ -645,6 +691,8 @@ function clockNow() {
   return out;
 }
 function reset(seconds) {
+  clearTimeout(replyTimer);
+  practice = hint = null;
   duration = seconds;
   runningSince = timedOut = selection = null;
   historyList = [initial(seconds)];
@@ -668,6 +716,111 @@ function play(move, demo=false) {
   runningSince = demo || !duration || next.end ? null : performance.now();
 }
 
+// Practice searches copies of the live position. Scores are for the side to move.
+const worth = {p:100,n:320,b:330,r:500,q:900,k:0};
+function evaluate(state) {
+  let score = 0;
+  state.board.forEach((piece,i)=>{
+    if (!piece) return;
+    const type = piece.toLowerCase(), side = colorOf(piece);
+    const center = 7-Math.abs(file(i)-3.5)-Math.abs(row(i)-3.5);
+    const rank = side==='w' ? 7-row(i) : row(i);
+    let bonus = 0;
+    if (type==='p') bonus = rank*5 + (file(i)===3 || file(i)===4 ? Math.min(rank,3)*9 : 0);
+    if (type==='n' || type==='b') bonus = center*6 + (rank ? 14 : 0);
+    if (type==='k') bonus = !rank && (file(i)===6 || file(i)===2) ? 48 : -rank*12;
+    score += (side===state.turn ? 1 : -1)*(worth[type]+bonus);
+  });
+  return score;
+}
+function chooseMove(state, level) {
+  const random = list => list[Math.floor(Math.random()*list.length)];
+  if (level==='Easy' && Math.random()<.65) return random(state.options);
+  const depth = {Easy:1,Medium:2,Hard:3}[level];
+  const deadline = performance.now()+220;
+  let expired = false;
+  function search(s,remaining,alpha,beta) {
+    if (performance.now()>deadline) { expired=true; return 0; }
+    const check = checked(s.board,s.turn);
+    if (!remaining && !check) return evaluate(s);
+    const moves = legal(s);
+    if (!moves.length) return check ? -100000-remaining : 0;
+    if (!remaining) return evaluate(s)-24;
+    const priority = m => (m.promotion?900:0)+(worth[s.board[m.to].toLowerCase()]||0);
+    moves.sort((a,b)=>priority(b)-priority(a));
+    for (const move of moves) {
+      alpha = Math.max(alpha,-search(after(s,move),remaining-1,-beta,-alpha));
+      if (expired || alpha>=beta) break;
+    }
+    return alpha;
+  }
+  // Keep the last complete pass on slower devices.
+  let ranked = state.options.map(move=>({move,score:0}));
+  for (let d=1;d<=depth;d++) {
+    const pass = [];
+    for (const {move} of ranked) {
+      const score = -search(after(state,move),d-1,-Infinity,Infinity);
+      if (expired) break;
+      pass.push({move,score});
+    }
+    if (expired) break;
+    ranked = pass.sort((a,b)=>b.score-a.score);
+  }
+  const margin = level==='Medium' ? 18 : 0;
+  return random(ranked.filter(r=>r.score>=ranked[0].score-margin)).move;
+}
+function scheduleReply() {
+  clearTimeout(replyTimer);
+  const state = live();
+  if (!botsTurn() || reviewing() || state.end) return;
+  replyTimer = setTimeout(()=>{
+    if (state!==live() || reviewing() || !botsTurn()) return;
+    playOnBoard(chooseMove(state,practice.level));
+  },state.taken && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 1350 : 550);
+}
+function coach() {
+  const state = live();
+  if (!practice || botsTurn() || reviewing() || state.end) return;
+  const move = chooseMove(state,'Hard'), next = after(state,move);
+  next.options = legal(next);
+  const label = notation(state,move,next);
+  const piece = names[state.board[move.from].toLowerCase()];
+  const target = coord(move.to);
+  hint = move;
+  const canRetake = state.taken && state.options.some(m=>m.to===state.to);
+  const threatened = state.board.map((_,i)=>i)
+    .filter(i=>colorOf(state.board[i])===state.turn && state.to!==undefined &&
+      attacked(state.board,i,opposite(state.turn),state.to))
+    .sort((a,b)=>worth[state.board[b].toLowerCase()]-worth[state.board[a].toLowerCase()])[0];
+  $('#context').textContent = checked(state.board,state.turn) ? 'You’re in check. Your first priority is king safety.' :
+    state.taken ? 'The bot took your '+names[state.taken.toLowerCase()]+' on '+coord(state.victim)+'. '+
+      (canRetake?'You can recapture. Compare the pieces you’d trade.':'Try Undo to find a way to protect it before the capture.') :
+    threatened!==undefined ? 'After '+state.label+', the bot’s '+names[state.board[state.to].toLowerCase()]+
+      ' attacks your '+names[state.board[threatened].toLowerCase()]+' on '+coord(threatened)+'. Is it defended?' :
+    state.label ? 'The bot played '+state.label+'. Before moving, look for new threats.' :
+    'Opening goal — control the center and bring your knights and bishops into play.';
+  $('#advice').textContent = label+' · Move your '+piece+' from '+coord(move.from)+' to '+target+
+    (move.promotion?' and promote to a '+names[move.promotion]:'')+'.';
+  const replies = next.options.filter(m=>m.to===move.to);
+  const controls = next.board.map((_,i)=>i).filter(i=>attacked(next.board,i,state.turn,move.to));
+  const attacks = controls.filter(i=>colorOf(next.board[i])===next.turn)
+    .map(i=>names[next.board[i].toLowerCase()]+' on '+coord(i));
+  const center = controls.map(coord).filter(s=>['d4','e4','d5','e5'].includes(s));
+  const trade = next.taken ? 'Your '+piece+' ('+Math.round(worth[state.board[move.from].toLowerCase()]/100)+
+    ') takes a '+names[next.taken.toLowerCase()]+' ('+Math.round(worth[next.taken.toLowerCase()]/100)+').' : '';
+  $('#lesson').textContent = label.endsWith('#') ? 'Checkmate. The king has no legal escape and the check cannot be blocked.' :
+    move.castle ? 'Castling moves your king toward the corner and brings a rook closer to the center.' :
+    label.endsWith('+') ? 'This gives check, forcing a response. Look at the king’s escape squares.' :
+    move.promotion ? 'Your pawn reaches the last rank. Promotion gives you a new '+names[move.promotion]+'.' :
+    next.taken ? (piece==='king'?'Your king can safely take this piece.':trade+' '+(replies.length?'The bot can take back. Compare the point values.':'The bot cannot immediately recapture on '+target+'.')) :
+    attacks.length ? 'This attacks the '+attacks.join(' and ')+'. Check how the bot could defend.' :
+    center.length ? 'From '+target+' your '+piece+' controls '+center.join(' and ')+'. Controlling the center makes it harder for the bot to advance.' :
+    piece==='pawn' ? 'This claims space. Check the two forward diagonals your pawn controls and what it leaves behind.' :
+    'Compare the squares your '+piece+' controls from '+target+' with its old square. Check what it leaves undefended.';
+  $('#coach').returnValue='';
+  $('#coach').showModal();
+}
+
 // A real opening line gives each prototype the same piece distribution and replay.
 reset(600);
 for (const pair of ['e2e4','e7e5','g1f3','b8c6','f1c4','f8c5','c2c3','g8f6']) {
@@ -688,14 +841,15 @@ let impactShake;
 function renderBoard() {
   impactShake?.cancel();
   const {board,from,to,options,turn,end} = current();
-  const canPlay = !reviewing() && !end && !timedOut;
+  const canPlay = !reviewing() && !end && !timedOut && !botsTurn();
   squares.forEach((button,j) => {
     const i = flipped?63-j:j, piece = board[i], side = colorOf(piece);
     const target = selection!==null && options.some(m=>m.from===selection && m.to===i);
     const source = canPlay && side===turn && options.some(m=>m.from===i);
     button.className = [
       (row(i)+file(i))%2 ? 'dark' : '', i===from?'source':'', i===to?'target':'',
-      selection===i?'selected':'', target?'legal':'', piece?'occupied':'', source || target?'playable':''
+      selection===i?'selected':'', target?'legal':'', piece?'occupied':'', source || target?'playable':'',
+      hint && selection===hint.from && hint.to===i ? 'suggested':''
     ].join(' ');
     button.tabIndex = focusIndex===i ? 0 : -1;
     button.dataset.square = coord(i);
@@ -747,6 +901,7 @@ function captureFocus(to, impact, mate) {
 // Animate only a newly committed capture. A board redraw discards every effect.
 function playOnBoard(move) {
   const before = live();
+  hint = null;
   play(move);
   render();
   const {taken,victim,from,to} = live();
@@ -853,7 +1008,7 @@ function playOnBoard(move) {
 }
 function selectSquare(i) {
   if (reviewing()) { $('.headline').innerHTML = pixel('Go to latest'); return; }
-  if (live().end || timedOut) return;
+  if (live().end || timedOut || botsTurn()) return;
   focusIndex = i;
   const matches = live().options.filter(m=>m.from===selection && m.to===i);
   if (matches.length>1) {
@@ -901,9 +1056,16 @@ function renderPlayers() {
     const label = captured.length?'Captured '+captured.map(p=>names[p.toLowerCase()]).join(', '):'';
     el.classList.toggle('active',state.turn===side && !state.end && !timedOut);
     el.innerHTML = '<div class="portrait">'+art[side+'avatar']+'</div><span class="player-name">'+
-      player[side]+'</span><div class="captures" title="'+label+'">'+
+      (practice ? side===practice.side?'You':'Bot' : player[side])+'</span><div class="captures" title="'+label+'">'+
       captured.map(p=>art[colorOf(p)+p.toLowerCase()]).join('')+
-      '</div><div class="clock" data-side="'+side+'"></div>';
+      '</div>'+(practice ? side===practice.side ?
+        '<button class="coach">Coach</button>' : '<span class="level">'+practice.level+'</span>' :
+        '<div class="clock" data-side="'+side+'"></div>');
+    const help = el.querySelector('.coach');
+    if (help) {
+      help.disabled = reviewing() || botsTurn() || !!state.end;
+      help.onclick = coach;
+    }
   });
   tick();
 }
@@ -929,7 +1091,7 @@ function tick() {
   }
 }
 function navigate(i) {
-  selection = null;
+  selection = hint = null;
   cursor = Math.max(0,Math.min(i,historyList.length-1));
   render();
 }
@@ -948,7 +1110,7 @@ function renderMoves() {
   // The number of rows changes only when playing, undoing or starting a new game.
   if (list.dataset.length!==String(historyList.length)) {
     list.dataset.length = historyList.length;
-    list.innerHTML = historyList.length===1 ? '<p class="empty">Pick a white piece to begin</p>' : '';
+    list.innerHTML = historyList.length===1 ? '<p class="empty">'+(botsTurn()?'Bot is thinking…':'Pick a white piece to begin')+'</p>' : '';
     let pair;
     for(let i=1;i<historyList.length;i++) {
       if (i%2===1) {
@@ -974,24 +1136,27 @@ function renderMoves() {
   $('#counter').title = 'Plies reviewed out of total plies';
   $('#prev').disabled=$('#first').disabled=cursor===0;
   $('#next').disabled=$('#last').disabled=!reviewing();
-  $('#undo').disabled=reviewing() || cursor===0 || !!timedOut;
+  $('#undo').disabled=reviewing() || cursor===(practice?.side==='b'?1:0) || cursor===0 || !!timedOut;
   keepMoveVisible();
 }
 function render() {
   const state = current();
   let title = player[state.turn]+' to move';
   if (checked(state.board,state.turn)) title=player[state.turn]+' in check';
+  if (practice) title=botsTurn()?'Bot thinking':checked(state.board,state.turn)?'In check':'Your move';
   if (state.end) title=state.end;
   if (timedOut) title=player[opposite(timedOut)]+' wins';
   if (reviewing()) title='Replay '+cursor;
   $('.headline').innerHTML = pixel(title);
   $('#detail').textContent = reviewing() ? 'Jump to the end to play' : timedOut ? 'Time expired' :
     state.end ? (state.end.includes('wins')?'Checkmate':'Game over') :
+    practice ? practice.level+' bot · You play '+player[practice.side] :
     cursor===8 && state.demo ? 'Italian Game · Local demo' :
     'Local game · '+(duration?duration/60+' min':'Untimed');
   renderBoard();
   renderPlayers();
   renderMoves();
+  scheduleReply();
 }
 $('#first').onclick=()=>navigate(0);
 $('#last').onclick=()=>navigate(historyList.length-1);
@@ -999,11 +1164,40 @@ $('#prev').onclick=()=>navigate(cursor-1);
 $('#next').onclick=()=>navigate(cursor+1);
 $('#flip').onclick=()=>{ flipped=!flipped; render(); };
 $('#undo').onclick=()=>{
+  if (practice && !botsTurn()) historyList.pop();
   historyList.pop();
   runningSince = duration && historyList.length>1 && !live().demo ? performance.now() : null;
   navigate(historyList.length-1);
 };
 $('#help').onclick=()=>$('#guide').showModal();
+$('#strength').onchange=()=>{
+  $('#style-note').textContent = {
+    Easy:'Often misses threats. Practice spotting loose pieces.',
+    Medium:'Considers your reply. Practice safe trades and defense.',
+    Hard:'Looks up to three half-moves ahead. Watch for tactics.'
+  }[$('#strength').value];
+};
+$('#practice').onclick=()=>{
+  $('#training').returnValue='';
+  $('#strength').onchange();
+  $('#training').showModal();
+};
+$('#training').onclose=()=>{
+  if ($('#training').returnValue!=='start') return;
+  reset(0);
+  practice={side:$('#side').value,level:$('#strength').value};
+  flipped=practice.side==='b';
+  focusIndex=flipped?12:52;
+  render();
+};
+$('#coach').onclose=()=>{
+  if ($('#coach').returnValue==='show' && hint) {
+    selection=hint.from;
+    focusIndex=hint.to;
+    renderBoard();
+    squareAt(focusIndex).focus();
+  } else hint=null;
+};
 $('#new').onclick=()=>{
   $('#setup').returnValue='';
   $('#duration').value=String(duration);
