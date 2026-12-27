@@ -967,14 +967,54 @@ function captureFocus(to, impact, mate) {
   setTimeout(()=>layer.remove(),impact+(mate?1550:380));
 }
 
-// Animate only a newly committed capture. A board redraw discards every effect.
+// The position is already committed. Move the new sprite from the old square
+// without moving the buttons or delaying keyboard input.
+function animateQuietMove(before,move) {
+  const {from,to,castle,promotion} = move;
+  const knight = before.board[from].toLowerCase()==='n';
+  const distance = Math.hypot(file(from)-file(to),row(from)-row(to));
+  const duration = castle ? 340 : knight ? 300 : Math.min(320,155+distance*36);
+  function glide(sprite,start,end,lift,zIndex) {
+    const origin = squareAt(start).getBoundingClientRect();
+    const target = squareAt(end).getBoundingClientRect();
+    const dx = origin.left-target.left, dy = origin.top-target.top;
+    const frames = Array.from({length:17},(_,i)=>{
+      const t = i/16;
+      const arc = 4*t*(1-t)*lift;
+      return {
+        transform:`translate(${dx*(1-t)}px,${dy*(1-t)-target.height*arc}px) scale(${1+arc*.32})`,
+        zIndex
+      };
+    });
+    return sprite.animate(frames,{duration,easing:'cubic-bezier(.3,0,.2,1)'});
+  }
+  const piece = squareAt(to).querySelector('.man');
+  if (promotion) {
+    piece.insertAdjacentHTML('beforebegin',art[before.turn+'p']);
+    const pawn = piece.previousElementSibling;
+    const travel = glide(pawn,from,to,0,2);
+    travel.onfinish = ()=>pawn.remove();
+    piece.animate([
+      {opacity:0,transform:'scale(.55)'},{opacity:1,transform:'scale(1.12)'},{opacity:1,transform:'none'}
+    ],{delay:duration,duration:150,fill:'backwards'});
+  } else {
+    glide(piece,from,to,knight ? .48 : castle ? .55 : 0,2);
+  }
+  if (castle) {
+    const rookTo = (from+to)/2;
+    glide(squareAt(rookTo).querySelector('.man'),from+(to>from?3:-4),rookTo,0,1);
+  }
+}
+
+// Only committed moves animate. Replay and redraws stay instant.
 function playOnBoard(move) {
   const before = live();
   hint = null;
   play(move);
   render();
   const {taken,victim,from,to} = live();
-  if (before===live() || !taken || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (before===live() || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!taken) return animateQuietMove(before,move);
 
   const attacker = squareAt(to).querySelector('.man');
   const direction = flipped ? -1 : 1;
