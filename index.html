@@ -129,6 +129,12 @@ main {
 #board .man { width: 90%; height: 90%; position: absolute; pointer-events: none }
 .burst { position: absolute; inset: 0; pointer-events: none; z-index: 3 }
 .burst .man { inset: 5% }
+.shockwave { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
+.shockwave path { fill: none; stroke: var(--deep); stroke-width: 2 }
+.shockwave path + path { stroke: var(--accent); stroke-width: 1 }
+.echo { opacity: 0; z-index: 1 }
+.echo path { fill: var(--accent) }
+.echo path:first-child { fill: var(--deep) }
 .burst i {
   position: absolute; inset: 45%; background: var(--accent);
   box-shadow: 0 0 0 1px var(--deep);
@@ -704,26 +710,45 @@ function playOnBoard(move) {
   const dx = (file(from)-file(to))*direction*width;
   const dy = (row(from)-row(to))*direction*height;
   const spin = dx>0 ? 360 : -360;
-  const flipTime = 420, leapTime = 320, impact = flipTime + leapTime;
-  const flight = [];
+  const windup = 90, flipTime = 360, leapTime = 320;
+  const impact = windup + flipTime + leapTime;
+  const duration = impact + 180;
+  const flight = [
+    {offset:0, transform:`translate(${dx}px,${dy}px) scale(1)`},
+    {offset:windup*.7/duration, transform:`translate(${dx}px,${dy+height*.09}px) scale(1.14,.8)`}
+  ];
   // Sample two parabolas so the piece touches down between the flip and the leap.
   for (let step=0; step<=32; step++) {
     const flipping = step<=16;
     const t = flipping ? step/16 : (step-16)/16;
     const remaining = flipping ? 1 : 1-t;
-    const lift = 4*t*(1-t)*height*(flipping ? .78 : 1.12);
-    const angle = flipping ? spin*t : spin;
+    const lift = 4*t*(1-t)*height*(flipping ? .78 : 1.08);
+    const angle = flipping ? spin*t*t*(3-2*t) : spin;
     flight.push({
-      offset:(flipping ? t*flipTime : flipTime+t*leapTime)/(impact+160),
+      offset:(windup+(flipping ? t*flipTime : flipTime+t*leapTime))/duration,
       transform:`translate(${dx*remaining}px,${dy*remaining-lift}px) rotate(${angle}deg)`
     });
   }
   flight.push(
-    {transform:`translateY(10%) rotate(${spin}deg) scale(1.2,.78)`,offset:(impact+40)/(impact+160)},
+    {transform:`translateY(10%) rotate(${spin}deg) scale(1.2,.78)`,offset:(impact+40)/duration},
+    {transform:`translateY(-3%) rotate(${spin}deg) scale(.96,1.06)`,offset:(impact+115)/duration},
     {transform:`translateY(0) rotate(${spin}deg) scale(1)`}
   );
-  attacker.style.zIndex = 2;
-  attacker.animate(flight,{duration:impact+160});
+  // Delayed silhouettes follow the same path and dissolve before the dust settles.
+  const echoes = [36,72,108].map((delay,index)=>{
+    const echo = attacker.cloneNode(true);
+    echo.classList.add('echo');
+    attacker.after(echo);
+    echo.animate(flight,{duration,delay});
+    echo.animate([
+      {opacity:0}, {opacity:.46-index*.12,offset:.24},
+      {opacity:.42-index*.12,offset:.86}, {opacity:0}
+    ], {delay:windup+delay,duration:impact-windup});
+    return echo;
+  });
+  // Keep the attacker in front during the dive, then let debris cross it.
+  attacker.animate([{zIndex:4},{zIndex:4}],{duration:impact});
+  attacker.animate(flight,{duration});
   impactShake = $('.frame').animate(
     [[0,0],[3,6],[-5,-3],[4,2],[-3,1],[2,-1],[-1,0],[0,0]].map(
       ([x,y])=>({transform:`translate(${x}px,${y}px)`})
@@ -735,6 +760,15 @@ function playOnBoard(move) {
   burst.className = 'burst';
   burst.setAttribute('aria-hidden','true');
   squareAt(victim).append(burst);
+  // A stepped pixel ring expands from the hit, leaving the center readable.
+  const ring = 'M6 0H10V1H12V2H14V4H15V6H16V10H15V12H14V14H12V15H10V16H6V15H4V14H2V12H1V10H0V6H1V4H2V2H4V1H6Z';
+  burst.innerHTML = `<svg class="shockwave" viewBox="0 0 16 16"><path d="${ring}"/><path d="${ring}"/></svg>`;
+  burst.firstElementChild.animate([
+    {transform:'scale(.25)',opacity:0},
+    {transform:'scale(1.1)',opacity:1,offset:.18},
+    {transform:'scale(1.7)',opacity:.75,offset:.5},
+    {transform:'scale(2.15)',opacity:0}
+  ],{delay:impact,duration:280,fill:'both',easing:'steps(12)'});
   const sprite = art[colorOf(taken)+taken.toLowerCase()];
   for (let i=0; i<16; i++) {
     const x = i%4, y = Math.floor(i/4);
@@ -759,7 +793,10 @@ function playOnBoard(move) {
       {transform:ray(radius,0)}
     ], {delay:impact, duration:360, easing:'steps(8)', fill:'both'});
   }
-  setTimeout(()=>burst.remove(),impact+380);
+  setTimeout(()=>{
+    burst.remove();
+    echoes.forEach(echo=>echo.remove());
+  },impact+380);
 }
 function selectSquare(i) {
   if (reviewing()) { $('.headline').innerHTML = pixel('Go to latest'); return; }
