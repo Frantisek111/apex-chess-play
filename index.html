@@ -135,6 +135,17 @@ main {
 .echo { opacity: 0; z-index: 1 }
 .echo path { fill: var(--accent) }
 .echo path:first-child { fill: var(--deep) }
+.rush, .mate-banner {
+  position: absolute; pointer-events: none; width: 800%; z-index: 1;
+}
+.rush { height: 800%; overflow: hidden }
+.mate-banner {
+  z-index: 5; height: 135%; display: flex; align-items: center; justify-content: center;
+  background: var(--deep); color: var(--accent); gap: 5%;
+  border-block: 3px solid currentColor;
+}
+.mate-banner .pixel { width: 54%; height: auto }
+.mate-banner .icon { width: 9%; height: auto }
 .burst i {
   position: absolute; inset: 45%; background: var(--accent);
   box-shadow: 0 0 0 1px var(--deep);
@@ -696,6 +707,43 @@ function renderBoard() {
       (row(j)===7?'<span class="coord file">'+coord(i)[0]+'</span>':'');
   });
 }
+// Anchor the cinematic layer to the destination so a redraw removes it automatically.
+function captureFocus(to, impact, mate) {
+  const index = flipped ? 63-to : to;
+  const x = file(index), y = row(index);
+  const layer = document.createElement('span');
+  layer.setAttribute('aria-hidden','true');
+  const rays = Array.from({length:48},(_,i)=>{
+    const tip = 130+(i*73)%185, base = i%3 ? 5 : 14;
+    return `<path transform="rotate(${i*7.5})" fill="var(--${i%3?'ink':'accent'})"
+      d="M${tip} 0 L1200 -${base} V${base} Z"/>`;
+  });
+  layer.innerHTML = `<svg class="rush" style="left:${-100*x}%;top:${-100*y}%" viewBox="0 0 800 800">
+    <rect width="800" height="800" fill="var(--deep)" opacity=".55"/>
+    <g transform="translate(${100*x+50} ${100*y+50})"><g>${rays.join('')}</g></g>
+  </svg>`;
+  squareAt(to).append(layer);
+  const rush = layer.firstElementChild;
+  rush.animate([{opacity:0},{opacity:1,offset:.55},{opacity:1,offset:.7},{opacity:0}],
+    {delay:impact-330,duration:500,fill:'both'});
+  rush.querySelector('g g').animate([{transform:'scale(1.7)'},{transform:'scale(.64)'}],
+    {delay:impact-330,duration:360,easing:'steps(12)',fill:'both'});
+  if (mate) {
+    const banner = document.createElement('span');
+    banner.className = 'mate-banner';
+    banner.style.left = -100*x+'%';
+    banner.style.top = ((y<4 ? 5 : 1.65)-y)*100+'%';
+    const crown = `<svg class="icon" viewBox="0 0 16 16"><path d="${icons.crown}"/></svg>`;
+    banner.innerHTML = crown+pixel('Checkmate')+crown;
+    layer.append(banner);
+    banner.animate([
+      {transform:'scaleY(0)'},{transform:'scaleY(1)',offset:.12},
+      {transform:'scaleY(1)',offset:.88},{transform:'scaleY(0)'}
+    ], {delay:impact+160,duration:1350,fill:'both',easing:'steps(24)'});
+  }
+  setTimeout(()=>layer.remove(),impact+(mate?1550:200));
+}
+
 // Animate only a newly committed capture. A board redraw discards every effect.
 function playOnBoard(move) {
   const before = live();
@@ -710,8 +758,9 @@ function playOnBoard(move) {
   const dx = (file(from)-file(to))*direction*width;
   const dy = (row(from)-row(to))*direction*height;
   const spin = dx>0 ? 360 : -360;
-  const windup = 90, flipTime = 360, leapTime = 320;
+  const windup = 90, flipTime = 360, leapTime = 440;
   const impact = windup + flipTime + leapTime;
+  captureFocus(to,impact,live().label.endsWith('#'));
   const duration = impact + 180;
   const flight = [
     {offset:0, transform:`translate(${dx}px,${dy}px) scale(1)`},
@@ -720,12 +769,14 @@ function playOnBoard(move) {
   // Sample two parabolas so the piece touches down between the flip and the leap.
   for (let step=0; step<=32; step++) {
     const flipping = step<=16;
-    const t = flipping ? step/16 : (step-16)/16;
+    const phase = flipping ? step/16 : (step-16)/16;
+    // Hover at the apex, then accelerate into the strike.
+    const t = flipping ? phase : .5+4*(phase-.5)**3;
     const remaining = flipping ? 1 : 1-t;
     const lift = 4*t*(1-t)*height*(flipping ? .78 : 1.08);
     const angle = flipping ? spin*t*t*(3-2*t) : spin;
     flight.push({
-      offset:(windup+(flipping ? t*flipTime : flipTime+t*leapTime))/duration,
+      offset:(windup+(flipping ? phase*flipTime : flipTime+phase*leapTime))/duration,
       transform:`translate(${dx*remaining}px,${dy*remaining-lift}px) rotate(${angle}deg)`
     });
   }
@@ -747,7 +798,9 @@ function playOnBoard(move) {
     return echo;
   });
   // Keep the attacker in front during the dive, then let debris cross it.
-  attacker.animate([{zIndex:4},{zIndex:4}],{duration:impact});
+  attacker.animate([
+    {zIndex:4},{zIndex:4,offset:impact/duration},{zIndex:2,offset:impact/duration},{zIndex:2}
+  ],{duration});
   attacker.animate(flight,{duration});
   impactShake = $('.frame').animate(
     [[0,0],[3,6],[-5,-3],[4,2],[-3,1],[2,-1],[-1,0],[0,0]].map(
