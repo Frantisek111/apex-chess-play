@@ -106,8 +106,9 @@ main {
 .frame { background: var(--deep); border: 4px solid var(--deep); outline: 2px solid var(--edge) }
 #board {
   display: grid; grid-template: repeat(8,1fr) / repeat(8,1fr); aspect-ratio: 1;
-  user-select: none; overflow: clip; isolation: isolate;
+  user-select: none; isolation: isolate;
 }
+#board:has(.burst) { clip-path: inset(-100px 0 0); position: relative; z-index: 1 }
 #board button {
   position: relative; border-radius: 0; min-height: 0; padding: 0; color: var(--deep);
   background: var(--light); cursor: default; width: 100%; height: 100%;
@@ -666,7 +667,9 @@ const squares = Array.from({length:64},(_,i) => {
   return button;
 });
 function squareAt(i) { return squares[flipped?63-i:i]; }
+let impactShake;
 function renderBoard() {
+  impactShake?.cancel();
   const {board,from,to,options,turn,end} = current();
   const canPlay = !reviewing() && !end && !timedOut;
   squares.forEach((button,j) => {
@@ -697,13 +700,35 @@ function playOnBoard(move) {
 
   const attacker = squareAt(to).querySelector('.man');
   const direction = flipped ? -1 : 1;
-  const dx = (file(from)-file(to))*direction*squareAt(to).getBoundingClientRect().width;
-  const dy = (row(from)-row(to))*direction*squareAt(to).getBoundingClientRect().height;
-  attacker.animate([
-    {transform:'translate('+dx+'px,'+dy+'px)', zIndex:2},
-    {transform:'translate(0,0) scale(1.13,.85)', offset:.65, zIndex:2},
-    {transform:'none', zIndex:2}
-  ], {duration:180, easing:'ease-out'});
+  const {width,height} = squareAt(to).getBoundingClientRect();
+  const dx = (file(from)-file(to))*direction*width;
+  const dy = (row(from)-row(to))*direction*height;
+  const spin = dx>0 ? 360 : -360;
+  const flipTime = 420, leapTime = 320, impact = flipTime + leapTime;
+  const flight = [];
+  // Sample two parabolas so the piece touches down between the flip and the leap.
+  for (let step=0; step<=32; step++) {
+    const flipping = step<=16;
+    const t = flipping ? step/16 : (step-16)/16;
+    const remaining = flipping ? 1 : 1-t;
+    const lift = 4*t*(1-t)*height*(flipping ? .78 : 1.12);
+    const angle = flipping ? spin*t : spin;
+    flight.push({
+      offset:(flipping ? t*flipTime : flipTime+t*leapTime)/(impact+160),
+      transform:`translate(${dx*remaining}px,${dy*remaining-lift}px) rotate(${angle}deg)`
+    });
+  }
+  flight.push(
+    {transform:`translateY(10%) rotate(${spin}deg) scale(1.2,.78)`,offset:(impact+40)/(impact+160)},
+    {transform:`translateY(0) rotate(${spin}deg) scale(1)`}
+  );
+  attacker.style.zIndex = 2;
+  attacker.animate(flight,{duration:impact+160});
+  impactShake = $('.frame').animate(
+    [[0,0],[3,6],[-5,-3],[4,2],[-3,1],[2,-1],[-1,0],[0,0]].map(
+      ([x,y])=>({transform:`translate(${x}px,${y}px)`})
+    ), {delay:impact,duration:210}
+  );
 
   // Split the actual captured sprite into tiles, including the offset pawn en passant.
   const burst = document.createElement('span');
@@ -720,7 +745,7 @@ function playOnBoard(move) {
     tile.animate([
       {filter:'brightness(3)', transform:'none', opacity:1},
       {transform:'translate('+(x-1.5)*travel+'%,'+((y-1.5)*travel-20)+'%)', opacity:0}
-    ], {delay:95, duration:310, easing:'steps(7)', fill:'forwards'});
+    ], {delay:impact, duration:310, easing:'steps(7)', fill:'forwards'});
   }
   for (let i=0; i<12; i++) {
     const angle = i*Math.PI/6, radius = i%2 ? 760 : 1060;
@@ -732,9 +757,9 @@ function playOnBoard(move) {
       {transform:ray(0,0)},
       {transform:ray(radius*.48,1.3), offset:.25},
       {transform:ray(radius,0)}
-    ], {delay:95, duration:360, easing:'steps(8)', fill:'both'});
+    ], {delay:impact, duration:360, easing:'steps(8)', fill:'both'});
   }
-  setTimeout(()=>burst.remove(),480);
+  setTimeout(()=>burst.remove(),impact+380);
 }
 function selectSquare(i) {
   if (reviewing()) { $('.headline').innerHTML = pixel('Go to latest'); return; }
